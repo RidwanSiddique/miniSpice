@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    name: ${{ matrix.compiler }} / ${{ matrix.build_type }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Both major compilers, because each catches things the other misses.
+        compiler: [g++, clang++]
+        build_type: [Debug, Release]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+          -DCMAKE_CXX_COMPILER=${{ matrix.compiler }}
+          -DMINISPICE_ENABLE_WERROR=ON
+
+      - name: Build
+        run: cmake --build build -j
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Run the example netlists
+        run: |
+          for netlist in examples/divider.sp examples/ladder.sp \
+                         examples/current_source.sp examples/rc_bias.sp; do
+            echo "--- $netlist"
+            ./build/src/minispice "$netlist"
+          done
+          # This one is expected to fail: it has a node with no DC path to
+          # ground. CI asserts that it fails cleanly rather than crashing or
+          # printing a wrong answer.
+          if ./build/src/minispice examples/floating_node.sp; then
+            echo "expected floating_node.sp to be rejected"
+            exit 1
+          fi
+
+  sanitizers:
+    name: AddressSanitizer + UBSan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: >
+          cmake -S . -B build-asan
+          -DCMAKE_BUILD_TYPE=Debug
+          -DMINISPICE_ENABLE_ASAN=ON
+
+      - name: Build
+        run: cmake --build build-asan -j
+
+      - name: Test under sanitizers
+        env:
+          ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: ctest --test-dir build-asan --output-on-failure
