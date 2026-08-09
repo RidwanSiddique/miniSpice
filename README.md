@@ -207,7 +207,7 @@ devices exist. Two consequences that the later layers depend on:
 
 ## Testing
 
-61 test cases across 5 binaries, run by CTest:
+65 test cases across 5 binaries, run by CTest:
 
 ```console
 $ ctest --test-dir build --output-on-failure
